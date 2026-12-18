@@ -1,8 +1,16 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f7f9f6;
+  --foreground: #193b46;
+
+  --ocean: #147d91;
+  --turquoise: #35b6a4;
+  --coral: #ff8066;
+  --sunshine: #f5be55;
+  --fresh-green: #80b878;
+  --cloud-white: #f7f9f6;
 }
 
 @theme inline {
@@ -12,15 +20,37 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: #35b6a4;
+  color: white;
+}
+
+/* TerraTrail destination marker hover effect */
+.terra-marker:hover {
+  transform: scale(1.4);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
