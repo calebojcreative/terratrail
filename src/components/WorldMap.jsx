@@ -1,8 +1,9 @@
 "use client";
 
+import imageCompression from "browser-image-compression";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import useDestinations from "@/hooks/useDestinations";
 
 import {
@@ -169,6 +170,9 @@ export default function WorldMap() {
   const [photoUrl, setPhotoUrl] = useState("");
   const [selectedPhoto, setSelectedPhoto] = useState(null);
   const [photoPreview, setPhotoPreview] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const isSubmitting = useRef(false);
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
 
   const uniqueCountries = [
     ...new Set(destinations.map((destination) => destination.country.trim())),
@@ -283,82 +287,93 @@ export default function WorldMap() {
       return;
     }
 
-    let uploadedPhotoUrl = "";
+    // Prevent multiple submissions immediately
+    if (isSubmitting.current) return;
 
-    if (selectedPhoto) {
-      const fileExtension =
-        selectedPhoto.name.split(".").pop()?.toLowerCase() || "jpg";
+    isSubmitting.current = true;
+    setIsSaving(true);
 
-      const filePath = `${user.id}/${crypto.randomUUID()}.${fileExtension}`;
+    try {
+      let uploadedPhotoUrl = "";
 
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from("destination-photos")
-        .upload(filePath, selectedPhoto, {
-          cacheControl: "3600",
-          upsert: false,
-          contentType: selectedPhoto.type,
-        });
+      if (selectedPhoto) {
+        const fileExtension =
+          selectedPhoto.name.split(".").pop()?.toLowerCase() || "jpg";
 
-      if (uploadError) {
-        console.error("Photo upload failed:", uploadError.message);
-        alert(`Photo upload failed: ${uploadError.message}`);
-        return;
+        const filePath = `${user.id}/${crypto.randomUUID()}.${fileExtension}`;
+
+        const { data: uploadData, error: uploadError } = await supabase.storage
+          .from("destination-photos")
+          .upload(filePath, selectedPhoto, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: selectedPhoto.type,
+          });
+
+        if (uploadError) {
+          throw new Error(`Photo upload failed: ${uploadError.message}`);
+        }
+
+        const { data: publicUrlData } = supabase.storage
+          .from("destination-photos")
+          .getPublicUrl(uploadData.path);
+
+        uploadedPhotoUrl = publicUrlData.publicUrl;
       }
 
-      const { data: publicUrlData } = supabase.storage
-        .from("destination-photos")
-        .getPublicUrl(uploadData.path);
+      const newDestination = {
+        user_id: user.id,
+        name: name.trim(),
+        country: country.trim(),
+        latitude: selectedCoordinates[0],
+        longitude: selectedCoordinates[1],
+        category,
+        visit_date: visitDate || null,
+        duration: duration || null,
+        notes: notes.trim() || null,
+        rating: rating ? Number(rating) : null,
+        photo_url: uploadedPhotoUrl || photoUrl.trim() || null,
+      };
 
-      uploadedPhotoUrl = publicUrlData.publicUrl;
+      const { data, error } = await supabase
+        .from("destinations")
+        .insert([newDestination])
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(`Could not save destination: ${error.message}`);
+      }
+
+      setDestinations((current) => [
+        ...current,
+        {
+          ...data,
+          coordinates: [data.latitude, data.longitude],
+          visitDate: data.visit_date,
+          photoUrl: data.photo_url,
+        },
+      ]);
+
+      setName("");
+      setCountry("");
+      setCategory("Vacation");
+      setVisitDate("");
+      setDuration("");
+      setNotes("");
+      setSelectedCoordinates(null);
+      setRating("");
+      setPhotoUrl("");
+      setSelectedPhoto(null);
+      setPhotoPreview("");
+    } catch (error) {
+      console.error("Destination submission failed:", error);
+      alert(error.message || "Something went wrong. Please try again.");
+    } finally {
+      // Always unlock the form, whether saving succeeds or fails
+      isSubmitting.current = false;
+      setIsSaving(false);
     }
-
-    const newDestination = {
-      user_id: user.id,
-      name: name.trim(),
-      country: country.trim(),
-      latitude: selectedCoordinates[0],
-      longitude: selectedCoordinates[1],
-      category,
-      visit_date: visitDate || null,
-      duration: duration || null,
-      notes: notes.trim() || null,
-      rating: rating ? Number(rating) : null,
-      photo_url: uploadedPhotoUrl || photoUrl.trim() || null,
-    };
-
-    const { data, error } = await supabase
-      .from("destinations")
-      .insert([newDestination])
-      .select()
-      .single();
-
-    if (error) {
-      console.error("Could not save destination:", error.message);
-      alert(`Could not save destination: ${error.message}`);
-      return;
-    }
-
-    setDestinations((current) => [
-      ...current,
-      {
-        ...data,
-        coordinates: [data.latitude, data.longitude],
-        visitDate: data.visit_date,
-        photoUrl: data.photo_url,
-      },
-    ]);
-
-    setName("");
-    setCountry("");
-    setCategory("Vacation");
-    setVisitDate("");
-    setDuration("");
-    setNotes("");
-    setSelectedCoordinates(null);
-    setRating("");
-    setPhotoUrl("");
-    setSelectedPhoto(null);
-    setPhotoPreview("");
   };
 
   const handleDeleteDestination = async (id) => {
@@ -892,13 +907,14 @@ export default function WorldMap() {
             <input
               type="file"
               accept="image/*"
-              onChange={(event) => {
+              onChange={async (event) => {
                 const file = event.target.files?.[0];
 
                 if (!file) return;
 
                 if (!file.type.startsWith("image/")) {
                   alert("Please select a valid image.");
+                  event.target.value = "";
                   return;
                 }
 
@@ -908,15 +924,42 @@ export default function WorldMap() {
                   return;
                 }
 
-                setSelectedPhoto(file);
+                setIsCompressingPhoto(true);
+                setSelectedPhoto(null);
+                setPhotoPreview("");
 
-                const reader = new FileReader();
+                try {
+                  const options = {
+                    maxSizeMB: 1,
+                    maxWidthOrHeight: 1600,
+                    useWebWorker: true,
+                  };
 
-                reader.onload = () => {
-                  setPhotoPreview(reader.result);
-                };
+                  const compressedFile = await imageCompression(file, options);
 
-                reader.readAsDataURL(file);
+                  setSelectedPhoto(compressedFile);
+
+                  const reader = new FileReader();
+
+                  reader.onload = () => {
+                    setPhotoPreview(reader.result);
+                  };
+
+                  reader.readAsDataURL(compressedFile);
+
+                  console.log(
+                    `Original: ${(file.size / 1024 / 1024).toFixed(2)} MB`,
+                    `Compressed: ${(compressedFile.size / 1024 / 1024).toFixed(2)} MB`,
+                  );
+                } catch (error) {
+                  console.error("Image compression failed:", error);
+                  alert(
+                    "Could not optimize this image. Please try another image.",
+                  );
+                  event.target.value = "";
+                } finally {
+                  setIsCompressingPhoto(false);
+                }
               }}
               className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 outline-none focus:border-[#147D91]"
             />
@@ -942,10 +985,14 @@ export default function WorldMap() {
 
           <button
             type="submit"
-            disabled={!selectedCoordinates}
-            className="rounded-xl bg-[#147D91] px-6 py-3 font-bold text-white transition hover:bg-[#106779] disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-2"
+            disabled={!selectedCoordinates || isSaving || isCompressingPhoto}
+            className="rounded-xl bg-[#147D91] px-6 py-3 font-bold text-white transition hover:bg-[#106779] disabled:cursor-not-allowed disabled:opacity-60 sm:col-span-2"
           >
-            + Add Destination
+            {isCompressingPhoto
+              ? "Optimizing photo..."
+              : isSaving
+                ? "Saving destination..."
+                : "+ Add Destination"}
           </button>
         </form>
       </div>
