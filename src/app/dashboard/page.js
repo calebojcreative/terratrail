@@ -69,6 +69,26 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      {/* Mobile Navigation */}
+      <nav className="border-b border-[#E7EFEB] bg-white px-4 py-3 md:hidden">
+        <div className="flex gap-2 overflow-x-auto">
+          {navigationItems.map((item, index) => (
+            <a
+              key={item.label}
+              href={item.href}
+              className={`flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${
+                index === 0
+                  ? "bg-[#E4F5F8] text-[#147D91]"
+                  : "bg-[#F7F9F6] text-[#71878A] hover:bg-[#E4F5F8] hover:text-[#147D91]"
+              }`}
+            >
+              <span>{item.icon}</span>
+              {item.label}
+            </a>
+          ))}
+        </div>
+      </nav>
+
       <div className="mx-auto flex max-w-[1600px]">
         {/* Sidebar */}
         <aside className="hidden w-64 shrink-0 border-r border-[#E7EFEB] bg-white px-5 py-8 md:block">

@@ -64,9 +64,12 @@ export default function Home() {
               Start Exploring →
             </Link>
 
-            <button className="rounded-full border border-[#D7E4DF] bg-white px-9 py-4 font-bold text-[#193B46] transition hover:bg-[#EAF4EF]">
+            <a
+              href="#discover"
+              className="rounded-full border border-[#D7E4DF] bg-white px-9 py-4 font-bold text-[#193B46] transition hover:bg-[#EAF4EF]"
+            >
               Discover TerraTrail
-            </button>
+            </a>
           </div>
 
           <div className="mt-20 flex flex-wrap justify-center gap-4 text-sm font-semibold text-[#71878A]">
